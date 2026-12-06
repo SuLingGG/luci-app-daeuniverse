@@ -28,7 +28,7 @@ case "$TARGET_IN" in
     STAMP_TARGET=x86_64-linux
     ELF_EXPECT="x86-64"
     ;;
-  aarch64|aarch64_generic|arm64|aarch64-unknown-linux-musl|aarch64-openwrt-linux*)
+  aarch64|aarch64_generic|aarch64_cortex-a53|arm64|aarch64-unknown-linux-musl|aarch64-openwrt-linux*)
     GO_ARCH=arm64
     STAMP_TARGET=aarch64-linux
     ELF_EXPECT="ARM aarch64"
