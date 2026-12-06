@@ -12,21 +12,10 @@ PKG_RELEASE:=4
 
 LUCI_TITLE:=LuCI support for DAE Universe (honk / dae)
 LUCI_PKGARCH:=all
+# honk and dae are optional runtime cores: install either package (or both)
+# separately. This app must not pull in a core as a hard dependency.
 LUCI_DEPENDS:=@(aarch64||x86_64) \
-	+luci-base +unzip \
-	+DAEU_WITH_HONK:honk \
-	+DAEU_WITH_DAE:dae
-PKG_CONFIG_DEPENDS:=CONFIG_DAEU_WITH_HONK CONFIG_DAEU_WITH_DAE
-
-define Package/luci-app-daeuniverse/config
-	config DAEU_WITH_HONK
-		bool "Include honk core engine (default core)"
-		default y
-
-	config DAEU_WITH_DAE
-		bool "Include dae core engine (kdae)"
-		default y
-endef
+	+luci-base +unzip
 
 define Package/luci-app-daeuniverse/conffiles
 /etc/config/daeuniverse

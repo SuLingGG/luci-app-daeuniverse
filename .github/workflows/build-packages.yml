@@ -8,15 +8,6 @@ on:
         required: false
         default: '24 25'
         type: string
-  push:
-    branches:
-      - master
-    paths:
-      - 'honk/**'
-      - 'dae/**'
-      - 'luci-app-daeuniverse/**'
-      - 'scripts/**'
-      - '.github/workflows/build-packages.yml'
 
 permissions:
   contents: write
@@ -101,6 +92,7 @@ jobs:
       fail-fast: false
       matrix:
         arch:
+          - aarch64_cortex-a53
           - aarch64_generic
           - x86_64
 
@@ -157,6 +149,7 @@ jobs:
       fail-fast: false
       matrix:
         arch:
+          - aarch64_cortex-a53
           - aarch64_generic
           - x86_64
 
@@ -205,6 +198,7 @@ jobs:
       fail-fast: false
       matrix:
         arch:
+          - aarch64_cortex-a53
           - aarch64_generic
           - x86_64
         sdk: ${{ fromJson(needs.prepare.outputs.sdks) }}
@@ -224,11 +218,6 @@ jobs:
         with:
           name: dae-core-${{ matrix.arch }}
           path: dae/files
-
-      - name: Remove KERNEL_DEBUG_INFO_BTF dependency for CI
-        shell: bash
-        run: |
-          sed -i '/depends on KERNEL_DEBUG_INFO_BTF/d' honk/Makefile dae/Makefile
 
       - name: Configure Fastly CDN and anti-stall timeouts for OpenWrt SDK
         shell: bash

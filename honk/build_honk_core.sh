@@ -31,7 +31,7 @@ case "$TARGET_IN" in
     RUST_TARGET=x86_64-unknown-linux-musl
     ZIG_TARGET=x86_64-linux-musl
     ;;
-  aarch64|aarch64_generic|aarch64-unknown-linux-musl)
+  aarch64|aarch64_generic|aarch64_cortex-a53|aarch64-unknown-linux-musl)
     RUST_TARGET=aarch64-unknown-linux-musl
     ZIG_TARGET=aarch64-linux-musl
     ;;

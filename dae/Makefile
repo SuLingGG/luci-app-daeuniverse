@@ -29,31 +29,15 @@ define Package/dae
   URL:=https://github.com/olicesx/dae
   DEPENDS:=$(DAE_ARCH_DEPENDS) \
     +ca-bundle +kmod-sched-core +kmod-sched-bpf \
-    +kmod-veth +v2ray-geoip +v2ray-geosite \
-    +DAE_USE_VMLINUX_BTF:vmlinux-btf
+    +kmod-veth +v2ray-geoip +v2ray-geosite
 endef
 
 define Package/dae/description
   kdae (olicesx/dae, kdae branch) is an eBPF transparent proxy engine with native API support.
   Firmware kernels need CONFIG_KERNEL_CGROUP_BPF=y, CONFIG_KERNEL_BPF_EVENTS=y,
-  CONFIG_KERNEL_KPROBES=y, CONFIG_KERNEL_KPROBE_EVENTS=y and CONFIG_KERNEL_DEBUG_INFO_BTF=y
-  (or select DAE_USE_VMLINUX_BTF). The package installs the prebuilt core built by
+  CONFIG_KERNEL_KPROBES=y, CONFIG_KERNEL_KPROBE_EVENTS=y and CONFIG_KERNEL_DEBUG_INFO_BTF=y.
+  The vmlinux-btf package is not required. The package installs the prebuilt core built by
   dae/build_dae_core.sh.
-endef
-
-define Package/dae/config
-	choice
-		prompt "BTF source for CO-RE"
-		default DAE_USE_KERNEL_BTF
-		depends on PACKAGE_dae
-
-	config DAE_USE_KERNEL_BTF
-		bool "Use kernel BTF (integrated)"
-		depends on KERNEL_DEBUG_INFO_BTF
-
-	config DAE_USE_VMLINUX_BTF
-		bool "Use vmlinux-btf package"
-	endchoice
 endef
 
 define Build/Prepare
