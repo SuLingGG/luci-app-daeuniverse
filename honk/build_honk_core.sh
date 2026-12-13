@@ -3,8 +3,7 @@
 #
 #   ./honk/build_honk_core.sh [--if-needed] <arch|target_triple> [output_file] [source_dir]
 #
-# --if-needed skips an output whose .stamp matches the target. An output
-# without a stamp is treated as prebuilt.
+# --if-needed reuses only a validated binary with matching source/build metadata.
 set -euo pipefail
 
 IF_NEEDED=0
@@ -47,44 +46,65 @@ case "$OUT_FILE" in
   *) OUT_FILE="$PWD/$OUT_FILE" ;;
 esac
 
+MAKEFILE="${HONK_MAKEFILE:-$SCRIPT_DIR/Makefile}"
+[ -f "$MAKEFILE" ] || { echo "ERROR: Makefile not found: $MAKEFILE" >&2; exit 1; }
+HONK_SRC_URL="$(sed -n 's/^[[:space:]]*HONK_SRC_URL:=//p' "$MAKEFILE" | head -n 1)"
+HONK_SRC_VERSION="$(sed -n 's/^[[:space:]]*HONK_SRC_VERSION:=//p' "$MAKEFILE" | head -n 1)"
+[ -n "$HONK_SRC_URL" ] && [ -n "$HONK_SRC_VERSION" ] || { echo "ERROR: missing honk source metadata" >&2; exit 1; }
+case "$RUST_TARGET" in x86_64-*) ELF_EXPECT=x86-64 ;; aarch64-*) ELF_EXPECT="ARM aarch64" ;; esac
+
+# Hash the recipe so flag changes invalidate cached binaries.
+BUILD_METADATA="$(printf '%s\n' 'format=2' 'core=honk' \
+  "source_url=$HONK_SRC_URL" "revision=$HONK_SRC_VERSION" \
+  "target=$RUST_TARGET" "recipe=$(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)" \
+  "toolchain_recipe=$(sha256sum "$SCRIPT_DIR/honk_toolchain.sh" | cut -d' ' -f1)" \
+  "RUSTFLAGS=${RUSTFLAGS:-}" "CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS:-}")"
+
+validate_binary() {
+  local desc
+  desc="$(file -b "$1")" || return 1
+  case "$desc" in *interpreter*|*dynamically\ linked*) return 1 ;; esac
+  case "$desc" in ELF*statically\ linked*|ELF*static-pie\ linked*) ;; *) return 1 ;; esac
+  case "$desc" in *"$ELF_EXPECT"*) ;; *) return 1 ;; esac
+}
+
+artifact_metadata() {
+  printf '%s\nsha256=%s\n' "$BUILD_METADATA" "$(sha256sum "$1" | cut -d' ' -f1)"
+}
+
 if [ "$IF_NEEDED" = 1 ] && [ -f "$OUT_FILE" ]; then
-  if [ ! -f "$OUT_FILE.stamp" ]; then
-    echo "==> using prebuilt honk-core (no stamp): $OUT_FILE"
+  if [ -f "$OUT_FILE.stamp" ] && \
+      [ "$(<"$OUT_FILE.stamp")" = "$(artifact_metadata "$OUT_FILE")" ] && \
+      validate_binary "$OUT_FILE"; then
+    echo "==> honk is up to date: $OUT_FILE"
     exit 0
   fi
-  if [ "$(cat "$OUT_FILE.stamp")" = "$RUST_TARGET" ]; then
-    echo "==> honk-core is up to date: $OUT_FILE"
-    exit 0
-  fi
-  echo "==> honk-core target changed, rebuilding: $OUT_FILE"
+  echo "==> Invalid or stale honk metadata/binary; rebuilding: $OUT_FILE" >&2
 fi
 
-# Remove the old artifact before building.
-rm -f "$OUT_FILE" "$OUT_FILE.stamp"
-
-MAKEFILE="${HONK_MAKEFILE:-$SCRIPT_DIR/Makefile}"
-if [ -n "$SRC_DIR" ]; then
-  eval "$("$SCRIPT_DIR/honk_toolchain.sh" --src "$SRC_DIR" "$MAKEFILE")"
-else
-  eval "$("$SCRIPT_DIR/honk_toolchain.sh" "$MAKEFILE")"
+if [ -z "$SRC_DIR" ]; then
   SRC_DIR="$SCRIPT_DIR/honk-src"
-  CACHED_REV=$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)
-  if [ -d "$SRC_DIR/crates/honk-core" ] && [ "$CACHED_REV" = "$HONK_SRC_VERSION" ]; then
-    echo "==> Reusing $SRC_DIR at ${HONK_SRC_VERSION}"
-  else
-    if [ -n "$CACHED_REV" ]; then
-      echo "==> honk-src is at ${CACHED_REV}, expected ${HONK_SRC_VERSION}; refetching..."
-    fi
-    rm -rf "$SRC_DIR"
-    echo "==> Fetching honk source (${HONK_SRC_URL} @ ${HONK_SRC_VERSION})..."
-    git init -q "$SRC_DIR"
-    git -C "$SRC_DIR" remote add origin "$HONK_SRC_URL"
-    git -C "$SRC_DIR" fetch --depth 1 origin "$HONK_SRC_VERSION"
-    git -C "$SRC_DIR" checkout -q --detach FETCH_HEAD
+  if [ -e "$SRC_DIR" ] && { [ "$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null)" != "$HONK_SRC_VERSION" ] ||
+      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null)" != "$HONK_SRC_URL" ]; }; then
+    SRC_DIR="$SCRIPT_DIR/target/sources/$HONK_SRC_VERSION"
+  fi
+  if [ ! -d "$SRC_DIR" ]; then
+    mkdir -p "$(dirname "$SRC_DIR")"
+    checkout=$(mktemp -d "${SRC_DIR}.XXXXXX")
+    trap 'rm -rf "$checkout"' EXIT
+    git init -q "$checkout"
+    git -C "$checkout" remote add origin "$HONK_SRC_URL"
+    git -C "$checkout" fetch --depth 1 origin "$HONK_SRC_VERSION"
+    git -C "$checkout" checkout -q --detach FETCH_HEAD
+    mv -T "$checkout" "$SRC_DIR"
+    trap - EXIT
   fi
 fi
 
 SRC_DIR="$(cd "$SRC_DIR" && pwd)"
+[ "$(git -C "$SRC_DIR" rev-parse HEAD)" = "$HONK_SRC_VERSION" ] || {
+  echo "ERROR: source checkout does not match pinned revision" >&2; exit 1;
+}
 echo "==> Source: $SRC_DIR"
 echo "==> Target: $RUST_TARGET (zig: $ZIG_TARGET)"
 
@@ -123,7 +143,7 @@ if command -v readelf >/dev/null 2>&1; then
 fi
 
 # bindgen needs the target's headers, not the host's.
-export BINDGEN_EXTRA_CLANG_ARGS="$(
+BINDGEN_EXTRA_CLANG_ARGS="$(
   zig cc -target "$ZIG_TARGET" -E -x c /dev/null -v 2>&1 |
     tr ' ' '\n' |
     awk '/^-triple$/ { getline; printf "--target=%s ", $0 }
@@ -131,8 +151,9 @@ export BINDGEN_EXTRA_CLANG_ARGS="$(
          /^-D$/ { getline; if ($0 != "_DEBUG") printf "-D%s ", $0 }'
 )"
 
-# An inherited target linker (OpenWrt-Add pins gcc for its other Rust packages)
-# would replace cargo-zigbuild's and break musl CRT linking.
+export BINDGEN_EXTRA_CLANG_ARGS
+
+# Inherited target linkers override cargo-zigbuild and break musl CRT linking.
 unset "CARGO_TARGET_$(printf '%s' "$RUST_TARGET" | tr 'a-z-' 'A-Z_')_LINKER"
 
 # Keep CI tag refs from overriding the short commit hash via build.rs.
@@ -148,20 +169,17 @@ cargo zigbuild --release --locked \
 BUILT_BIN="$SRC_DIR/target/$RUST_TARGET/release/honk-core"
 [ -f "$BUILT_BIN" ] || { echo "ERROR: expected output not found at $BUILT_BIN" >&2; exit 1; }
 
-FILE_DESC=$(file -b "$BUILT_BIN")
-case "$FILE_DESC" in
-  ELF*) ;;
-  *) echo "ERROR: output is not an ELF binary: $FILE_DESC" >&2; exit 1 ;;
-esac
-if [[ "$RUST_TARGET" == *-musl ]] && [[ "$FILE_DESC" != *"statically linked"* ]]; then
-  echo "ERROR: $RUST_TARGET binary is not statically linked: $FILE_DESC" >&2
-  exit 1
-fi
-
 mkdir -p "$(dirname "$OUT_FILE")"
-cp -f "$BUILT_BIN" "$OUT_FILE"
-chmod +x "$OUT_FILE"
-printf '%s\n' "$RUST_TARGET" > "$OUT_FILE.stamp"
+TMP_BIN="$(mktemp "${OUT_FILE}.tmp.XXXXXX")"
+TMP_STAMP="$(mktemp "${OUT_FILE}.stamp.tmp.XXXXXX")"
+trap 'rm -f "$TMP_BIN" "$TMP_STAMP"' EXIT
+cp -f "$BUILT_BIN" "$TMP_BIN"
+validate_binary "$TMP_BIN" || { echo "ERROR: invalid static ELF or target architecture" >&2; exit 1; }
+FILE_DESC=$(file -b "$TMP_BIN")
+chmod +x "$TMP_BIN"
+artifact_metadata "$TMP_BIN" > "$TMP_STAMP"
+mv -f "$TMP_BIN" "$OUT_FILE"
+mv -f "$TMP_STAMP" "$OUT_FILE.stamp"
 
 echo "==> Build succeeded: $OUT_FILE"
 echo "==> $FILE_DESC"
