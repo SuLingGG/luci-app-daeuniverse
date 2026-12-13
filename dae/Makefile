@@ -11,8 +11,6 @@ PKG_RELEASE:=1
 
 DAE_SRC_URL:=https://github.com/olicesx/dae.git
 DAE_SRC_VERSION:=7f2ff764a71dbb1dcb1d24fad6346f7ccb4408d9
-DAE_SHORT_VERSION:=$(shell printf '%.7s' "$(DAE_SRC_VERSION)")
-
 PKG_LICENSE:=AGPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=QiuSimons <https://github.com/QiuSimons>

@@ -7,15 +7,15 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-daeuniverse
-PKG_VERSION:=2.0.0
-PKG_RELEASE:=4
+PKG_VERSION:=2.0.1
+PKG_RELEASE:=1
 
 LUCI_TITLE:=LuCI support for DAE Universe (honk / dae)
 LUCI_PKGARCH:=all
 # honk and dae are optional runtime cores: install either package (or both)
 # separately. This app must not pull in a core as a hard dependency.
 LUCI_DEPENDS:=@(aarch64||x86_64) \
-	+luci-base +unzip
+	+luci-base +unzip +curl
 
 define Package/luci-app-daeuniverse/conffiles
 /etc/config/daeuniverse
